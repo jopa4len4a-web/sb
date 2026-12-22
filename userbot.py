@@ -1,5 +1,5 @@
 import ast, asyncio, io, json, operator, os, random, subprocess, tempfile, time
-from collections import Counter, OrderedDict
+from collections import Counter
 from urllib.parse import quote
 
 import aiohttp, qrcode
@@ -9,9 +9,12 @@ from PIL import Image, ImageFilter, ImageOps
 from telethon import TelegramClient, events
 
 load_dotenv()
-client = TelegramClient("userbot", int(os.environ["API_ID"]), os.environ["API_HASH"])
+API_ID = int(os.environ["API_ID"])
+API_HASH = os.environ["API_HASH"]
+ADMIN_ID = int(os.environ["ADMIN_ID"])  # ваш числовой Telegram ID, см. README
+
+client = TelegramClient("userbot", API_ID, API_HASH)
 NOTES = "notes.json"
-cache = OrderedDict()
 tasks = set()
 HANDLERS = {}
 
@@ -126,11 +129,13 @@ async def delayed(e, arg):
 
 @cmd("чатстат", "stat")
 async def stat(e, arg):
+    # Статистика по уже видимой переписке этого чата, без скрытого сбора данных.
     who, words, total = Counter(), Counter(), 0
     async for m in client.iter_messages(e.chat_id, limit=1000):
         total += 1
         who[getattr(m.sender, "first_name", None) or "?"] += 1
-        words.update(w for w in m.raw_text.lower().split() if len(w) > 3)
+        if m.raw_text:
+            words.update(w for w in m.raw_text.lower().split() if len(w) > 3)
     top = lambda c: ", ".join(f"{k} ({v})" for k, v in c.most_common(5))
     await e.edit(f"📊 Последние {total}\nАвторы: {top(who)}\nСлова: {top(words)}")
 
@@ -193,6 +198,19 @@ async def layout(e, arg):
     en, ru = "qwertyuiop[]asdfghjkl;'zxcvbnm,.", "йцукенгшщзхъфывапролджэячсмитьбю"
     r = await e.get_reply_message()
     await e.edit((arg or r.raw_text).lower().translate(str.maketrans(en, ru)))
+
+
+@cmd("время")
+async def now(e, arg):
+    await e.edit(time.strftime("%H:%M:%S %d.%m.%Y"))
+
+
+@cmd("инфо")
+async def info(e, arg):
+    r = await e.get_reply_message()
+    u = await (r.get_sender() if r else e.get_chat())
+    await e.edit(f"👤 {getattr(u, 'first_name', '')} {getattr(u, 'last_name', '') or ''}\n"
+                 f"ID: {u.id}\nUsername: @{getattr(u, 'username', None) or '—'}")
 
 
 @cmd("dox")
@@ -279,6 +297,9 @@ async def audio(e, arg):
 
 @client.on(events.NewMessage(outgoing=True, pattern=r"^\.\S+"))
 async def dispatch(e):
+    # Доп. проверка: команды выполняются только если это аккаунт ADMIN_ID.
+    if e.sender_id != ADMIN_ID:
+        return
     head, *rest = e.raw_text.split(maxsplit=1)
     handler = HANDLERS.get(head[1:].lower())
     if handler:
@@ -288,24 +309,16 @@ async def dispatch(e):
             await client.send_message("me", f"Ошибка {head}: {err}")
 
 
-@client.on(events.NewMessage(incoming=True, func=lambda e: e.is_private))
-async def remember(e):
-    if e.raw_text and not e.noforwards and not getattr(e.media, "ttl_seconds", None):
-        sender = await e.get_sender()
-        cache[e.id] = (getattr(sender, "first_name", "?"), e.raw_text)
-        if len(cache) > 5000:
-            cache.popitem(last=False)
+async def main():
+    me = await client.get_me()
+    if me.id != ADMIN_ID:
+        print("ADMIN_ID не совпадает с вошедшим аккаунтом — выхожу.")
+        await client.disconnect()
+        return
+    print("Юзербот запущен")
+    await client.run_until_disconnected()
 
 
-@client.on(events.MessageDeleted)
-async def deleted(e):
-    if e.chat_id is None:
-        for i in e.deleted_ids:
-            if i in cache:
-                who, text = cache.pop(i)
-                await client.send_message("me", f"🗑 {who} удалил(а):\n{text[:3500]}", parse_mode=None)
-
-
-client.start()
-print("Юзербот запущен")
-client.run_until_disconnected()
+if __name__ == "__main__":
+    client.start()
+    client.loop.run_until_complete(main())
