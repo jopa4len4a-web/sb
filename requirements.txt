@@ -1,0 +1,6 @@
+telethon
+aiohttp
+qrcode[pil]
+pillow
+deep-translator
+python-dotenv
