@@ -7,13 +7,15 @@ from deep_translator import GoogleTranslator
 from dotenv import load_dotenv
 from PIL import Image, ImageFilter, ImageOps
 from telethon import TelegramClient, events
+from telethon.sessions import StringSession
 
 load_dotenv()
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
 ADMIN_ID = int(os.environ["ADMIN_ID"])  # ваш числовой Telegram ID, см. README
+SESSION = os.environ["SESSION"]  # строка сессии, полученная вами локально (см. README)
 
-client = TelegramClient("userbot", API_ID, API_HASH)
+client = TelegramClient(StringSession(SESSION), API_ID, API_HASH)
 NOTES = "notes.json"
 tasks = set()
 HANDLERS = {}
@@ -320,5 +322,5 @@ async def main():
 
 
 if __name__ == "__main__":
-    client.start()
-    client.loop.run_until_complete(main())
+    with client:
+        client.loop.run_until_complete(main())
